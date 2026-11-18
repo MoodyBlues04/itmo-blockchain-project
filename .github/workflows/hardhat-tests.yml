@@ -1,0 +1,39 @@
+name: Hardhat build and tests
+
+on:
+  push:
+    paths:
+      - 'blockchain/**'
+      - '.github/workflows/hardhat-tests.yml'
+  pull_request:
+    paths:
+      - 'blockchain/**'
+      - '.github/workflows/hardhat-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  hardhat:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: blockchain
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: blockchain/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build contracts
+        run: npx hardhat build
+
+      - name: Run contract tests
+        run: npx hardhat test
