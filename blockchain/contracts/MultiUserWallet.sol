@@ -5,19 +5,26 @@ contract MultiUserWallet {
     // data-types
 
     struct AccountSettings {
-        uint dailyLimit;
+        uint256 dailyLimit;
         bool isFrozen;
     }
 
+    struct DailyUsage {
+        uint256 day;   // UTC day of the last successful debit, counted from the Unix epoch
+        uint256 spent; // wei debited on that day
+    }
+
     struct Account {
-        uint balance;
+        uint256 balance;
         bool exists;
         AccountSettings settings;
+        /// @notice Usage on the UTC day of the last successful debit. If that day is in the past, today's spending is zero.
+        DailyUsage dailyUsage;
     }
 
     // properties
 
-    uint private totalBalances;
+    uint256 private totalBalances;
 
     mapping(address => Account) private accounts;
 
@@ -25,13 +32,13 @@ contract MultiUserWallet {
 
     event Registered(address indexed addr);
 
-    event Deposited(address indexed sender, address indexed to, uint amount);
+    event Deposited(address indexed sender, address indexed to, uint256 amount);
 
-    event InternalTransfer(address indexed from, address indexed to, uint amount);
+    event InternalTransfer(address indexed from, address indexed to, uint256 amount);
 
-    event ExternalTransfer(address indexed from, address indexed to, uint amount);
+    event Withdrawn(address indexed from, address indexed to, uint256 amount);
 
-    event SettingsUpdate(address indexed addr, AccountSettings newSettings);
+    event SettingsUpdated(address indexed addr, AccountSettings newSettings);
 
     // errors
 
@@ -43,6 +50,18 @@ contract MultiUserWallet {
 
     /// @notice The amount is illegal (e g non-positive)
     error InvalidAmount();
+
+    /// @notice User is unauthorized to perform an action
+    error Unauthorized(string description);
+
+    /// @notice Not enough funds for transfer
+    error InsufficientBalance();
+
+    /// @notice Account frozen and any transfer is restricted
+    error AccountFrozen();
+
+    /// @notice Account transfer limits exceed
+    error TransferLimitExceed();
 
     /// @notice ETH transfer failed
     error TransferFailed();
@@ -59,7 +78,7 @@ contract MultiUserWallet {
         _;
     }
 
-    modifier positiveAmount(uint amount) {
+    modifier positiveAmount(uint256 amount) {
         require(amount > 0, InvalidAmount());
         _;
     }
@@ -86,7 +105,7 @@ contract MultiUserWallet {
     function transferInternal(
         address from,
         address to,
-        uint amount
+        uint256 amount
     )
         external
         validAddress(from)
@@ -95,14 +114,9 @@ contract MultiUserWallet {
         existingAccount(to)
         positiveAmount(amount)
     {
-        // todo надо проверять суточный лимит
-        // todo надо проверять frozen ли
+        require(from != to, InvalidAddress());
 
-        // todo add proper errors
-        require(from == msg.sender, "temporary check while keys are not supported");
-        require(accounts[from].balance >= amount, "not enough funds");
-
-        accounts[from].balance -= amount;
+        debitAccount(msg.sender, from, amount);
         accounts[to].balance += amount;
 
         emit InternalTransfer(from, to, amount);
@@ -111,7 +125,7 @@ contract MultiUserWallet {
     function withdraw(
         address from,
         address payable to,
-        uint amount
+        uint256 amount
     )
         external
         validAddress(from)
@@ -119,27 +133,22 @@ contract MultiUserWallet {
         validAddress(to)
         positiveAmount(amount)
     {
-        // todo надо проверять суточный лимит
-        // todo надо проверять frozen ли
-        require(from == msg.sender, "temporary check while keys are not supported");
-        require(accounts[from].balance >= amount, "not enough funds");
-
-        accounts[from].balance -= amount;
+        debitAccount(msg.sender, from, amount);
         totalBalances -= amount;
         
         (bool success, ) = to.call{value: amount}("");
         if (!success) revert TransferFailed();
         
-        emit ExternalTransfer(from, to, amount);
+        emit Withdrawn(from, to, amount);
     }
 
-    function setDailyLimit(uint amount)
+    function setDailyLimit(uint256 amount)
         external
         existingAccount(msg.sender)
     {
         AccountSettings storage settings = accounts[msg.sender].settings;
         settings.dailyLimit = amount;
-        emit SettingsUpdate(msg.sender, settings);
+        emit SettingsUpdated(msg.sender, settings);
     }
 
     function setFrozen(bool isFrozen)
@@ -148,15 +157,45 @@ contract MultiUserWallet {
     {
         AccountSettings storage settings = accounts[msg.sender].settings;
         settings.isFrozen = isFrozen;
-        emit SettingsUpdate(msg.sender, settings);
+        emit SettingsUpdated(msg.sender, settings);
     }
 
     function getAccount(address addr)
         external
         view
         validAddress(addr)
-        returns(Account memory)
+        returns (Account memory)
     {
         return accounts[addr];
+    }
+
+    // helper methods
+
+    function debitAccount(
+        address sender,
+        address from,
+        uint256 amount
+    )
+        private
+    {
+        require(from == sender, Unauthorized("Only address owner can transfer money"));
+
+        Account storage account = accounts[from];
+        require(account.balance >= amount, InsufficientBalance());
+        require(!account.settings.isFrozen, AccountFrozen());
+
+        DailyUsage memory usage = getDailyUsage(account);
+        uint256 limit = account.settings.dailyLimit;
+        require(usage.spent <= limit && amount <= limit - usage.spent, TransferLimitExceed());
+
+        usage.spent += amount;
+        account.dailyUsage = usage;
+        account.balance -= amount;
+    }
+
+    function getDailyUsage(Account storage account) private view returns (DailyUsage memory) {
+        uint256 today = block.timestamp / 1 days;
+        if (account.dailyUsage.day == today) return account.dailyUsage;
+        return DailyUsage({day: today, spent: 0});
     }
 }

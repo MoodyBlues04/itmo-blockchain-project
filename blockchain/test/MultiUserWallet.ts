@@ -28,7 +28,7 @@ describe("MultiUserWallet", function () {
       await (await wallet.connect(alice).setFrozen(true)).wait();
 
       await expect(wallet.connect(alice).setDailyLimit(100n))
-        .to.emit(wallet, "SettingsUpdate")
+        .to.emit(wallet, "SettingsUpdated")
         .withArgs(alice.address, [100n, true]);
 
       const { settings } = await wallet.getAccount(alice.address);
@@ -42,7 +42,7 @@ describe("MultiUserWallet", function () {
 
       for (const frozen of [true, false]) {
         await expect(wallet.connect(alice).setFrozen(frozen))
-          .to.emit(wallet, "SettingsUpdate")
+          .to.emit(wallet, "SettingsUpdated")
           .withArgs(alice.address, [100n, frozen]);
 
         const { settings } = await wallet.getAccount(alice.address);
