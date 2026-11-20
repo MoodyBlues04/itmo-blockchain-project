@@ -16,10 +16,26 @@ contract MultiUserWallet {
 
     struct Account {
         uint256 balance;
-        bool exists;
         AccountSettings settings;
         /// @notice Usage on the UTC day of the last successful debit. If that day is in the past, today's spending is zero.
         DailyUsage dailyUsage;
+        
+        bool exists;
+    }
+
+    enum Operation {
+        InternalTransfer,
+        Withdraw,
+        SetFrozen
+    }
+
+    struct AccountKey {
+        uint256 perTxLimit;
+        uint256 totalBudget;
+        uint256 expiresAt; // expiration timestamp
+        Operation[] operations;
+
+        bool exists;
     }
 
     // properties
@@ -27,6 +43,13 @@ contract MultiUserWallet {
     uint256 private totalBalances;
 
     mapping(address => Account) private accounts;
+
+    /// @notice accountKeys[user][keyId] = key
+    mapping(address => mapping(bytes32 => AccountKey)) accountKeys;
+    /// @notice accountKeyIds[user] = keyId[]
+    mapping(address => bytes32[]) accountKeyIds;
+    /// @notice grantedKeys[user][delegate] = keyId
+    mapping(address => mapping(address => bytes32)) grantedKeys;
 
     // events
 
@@ -39,6 +62,12 @@ contract MultiUserWallet {
     event Withdrawn(address indexed from, address indexed to, uint256 amount);
 
     event SettingsUpdated(address indexed addr, AccountSettings newSettings);
+
+    event KeyCreated(address indexed owner, bytes32 indexed keyId, AccountKey key);
+
+    event KeyGranted(address indexed owner, address indexed delegate, bytes32 keyId);
+
+    event KeyRevoked(address indexed owner, address indexed delegate, bytes32 keyId);
 
     // errors
 
@@ -66,6 +95,21 @@ contract MultiUserWallet {
     /// @notice ETH transfer failed
     error TransferFailed();
 
+    /// @notice KeyId duplicate occured
+    error KeyIdDuplicate();
+
+    /// @notice The account doesnt have specified keyId
+    error UnknownAccountKey();
+
+    /// @notice Unsupported keyId value (e g zero)
+    error InvalidAccountKey();
+
+    /// @notice AccountKey expired
+    error ExpiredAccountKey();
+
+    /// @notice Passed timestamp is illegal
+    error IllegalTimestamp();
+
     // modifiers
 
     modifier validAddress(address addr) {
@@ -78,8 +122,34 @@ contract MultiUserWallet {
         _;
     }
 
+    modifier validKeyId(bytes32 keyId) {
+        require(keyId != bytes32(0), InvalidAccountKey());
+        _;
+    }
+
+    modifier existingKey(address account, bytes32 keyId) {
+        require(accountKeys[account][keyId].exists, UnknownAccountKey());
+        _;
+    }
+
+    modifier nonExistingKey(address account, bytes32 keyId) {
+        require(!accountKeys[account][keyId].exists, KeyIdDuplicate());
+        _;
+    }
+
+    modifier nonExpiredKey(address account, bytes32 keyId) {
+        require(block.timestamp < accountKeys[account][keyId].expiresAt, ExpiredAccountKey());
+        _;
+    }
+
+
     modifier positiveAmount(uint256 amount) {
         require(amount > 0, InvalidAmount());
+        _;
+    }
+
+    modifier futureTimestamp(uint256 timestamp) {
+        require(block.timestamp < timestamp, IllegalTimestamp());
         _;
     }
 
@@ -167,6 +237,81 @@ contract MultiUserWallet {
         returns (Account memory)
     {
         return accounts[addr];
+    }
+
+    function createKey(
+        bytes32 keyId,
+        uint256 expiresAt,
+        uint256 perTxLimit,
+        uint256 totalBudget,
+        Operation[] calldata operations
+    )
+        external
+        existingAccount(msg.sender)
+        validKeyId(keyId)
+        nonExistingKey(msg.sender, keyId)
+        futureTimestamp(expiresAt)
+    {
+        AccountKey memory key = AccountKey(
+            perTxLimit,
+            totalBudget,
+            expiresAt,
+            operations,
+            true
+        );
+        accountKeys[msg.sender][keyId] = key;
+        accountKeyIds[msg.sender].push(keyId);
+
+        emit KeyCreated(msg.sender, keyId, key);
+    }
+
+    function getKey(address account, bytes32 keyId)
+        external
+        view
+        validAddress(account)
+        existingAccount(account)
+        validKeyId(keyId)
+        existingKey(account, keyId)
+        returns (AccountKey memory)
+    {
+        return accountKeys[account][keyId];
+    }
+
+    function getKeys(address account)
+        external
+        view
+        validAddress(account)
+        existingAccount(account)
+        returns (bytes32[] memory)
+    {
+        return accountKeyIds[account];
+    }
+
+    function grantKey(address to, bytes32 keyId)
+        external
+        validAddress(to)
+        existingAccount(msg.sender)
+        validKeyId(keyId)
+        existingKey(msg.sender, keyId)
+        nonExpiredKey(msg.sender, keyId)
+    {
+        grantedKeys[msg.sender][to] = keyId;
+
+        emit KeyGranted(msg.sender, to, keyId);
+    }
+
+    function revokeKey(address to, bytes32 keyId)
+        external
+        validAddress(to)
+        existingAccount(msg.sender)
+        validKeyId(keyId)
+        existingKey(msg.sender, keyId)
+    {
+        if (grantedKeys[msg.sender][to] != keyId) return;
+
+        grantedKeys[msg.sender][to] = bytes32(0);
+
+        emit KeyRevoked(msg.sender, to, keyId);
     }
 
     // helper methods
