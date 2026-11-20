@@ -20,6 +20,13 @@ export default defineConfig({
     },
   },
   networks: {
+    ganache: {
+      type: "http",
+      chainType: "l1",
+      url: "http://127.0.0.1:8545",
+      chainId: 1337,
+      accounts: "remote",
+    },
     hardhatMainnet: {
       type: "edr-simulated",
       chainType: "l1",
