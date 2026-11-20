@@ -7,9 +7,9 @@
 ```text
 blockchain/
 ├── contracts/          # Исходный код смарт-контрактов на Solidity
-│   └── Counter.sol     # Пример контракта из шаблона Hardhat
+│   └── MultiUserWallet.sol  # Контракт кошелька: счета, переводы, лимиты и ключи
 ├── test/               # Тесты поведения контрактов
-│   └── Counter.ts      # Тесты контракта Counter
+│   └── MultiUserWallet.ts   # Тесты настроек счёта и делегированной блокировки
 ├── hardhat.config.ts   # Настройки сетей, компилятора Solidity и плагинов
 ├── tsconfig.json       # Настройки TypeScript
 ├── package.json        # Зависимости проекта

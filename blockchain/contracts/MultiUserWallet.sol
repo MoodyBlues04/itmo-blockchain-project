@@ -32,8 +32,9 @@ contract MultiUserWallet {
     struct AccountKey {
         uint256 perTxLimit;
         uint256 totalBudget;
+        uint256 spentBudget;
         uint256 expiresAt; // expiration timestamp
-        Operation[] operations;
+        uint8 permissions;
 
         bool exists;
     }
@@ -45,11 +46,11 @@ contract MultiUserWallet {
     mapping(address => Account) private accounts;
 
     /// @notice accountKeys[user][keyId] = key
-    mapping(address => mapping(bytes32 => AccountKey)) accountKeys;
+    mapping(address => mapping(bytes32 => AccountKey)) private accountKeys;
     /// @notice accountKeyIds[user] = keyId[]
-    mapping(address => bytes32[]) accountKeyIds;
+    mapping(address => bytes32[]) private accountKeyIds;
     /// @notice grantedKeys[user][delegate] = keyId
-    mapping(address => mapping(address => bytes32)) grantedKeys;
+    mapping(address => mapping(address => bytes32)) private grantedKeys;
 
     // events
 
@@ -81,16 +82,16 @@ contract MultiUserWallet {
     error InvalidAmount();
 
     /// @notice User is unauthorized to perform an action
-    error Unauthorized(string description);
+    error Unauthorized(Operation operation);
 
     /// @notice Not enough funds for transfer
     error InsufficientBalance();
 
-    /// @notice Account frozen and any transfer is restricted
+    /// @notice Outgoing transfers are disabled for this account.
     error AccountFrozen();
 
-    /// @notice Account transfer limits exceed
-    error TransferLimitExceed();
+    /// @notice The amount exceeds the remaining daily limit for this account.
+    error DailyLimitExceeded();
 
     /// @notice ETH transfer failed
     error TransferFailed();
@@ -106,6 +107,9 @@ contract MultiUserWallet {
 
     /// @notice AccountKey expired
     error ExpiredAccountKey();
+
+    /// @notice The amount exceeds the per-operation limit or remaining key budget.
+    error KeyLimitExceeded();
 
     /// @notice Passed timestamp is illegal
     error IllegalTimestamp();
@@ -186,7 +190,7 @@ contract MultiUserWallet {
     {
         require(from != to, InvalidAddress());
 
-        debitAccount(msg.sender, from, amount);
+        debitAccount(from, amount, Operation.InternalTransfer);
         accounts[to].balance += amount;
 
         emit InternalTransfer(from, to, amount);
@@ -203,7 +207,7 @@ contract MultiUserWallet {
         validAddress(to)
         positiveAmount(amount)
     {
-        debitAccount(msg.sender, from, amount);
+        debitAccount(from, amount, Operation.Withdraw);
         totalBalances -= amount;
         
         (bool success, ) = to.call{value: amount}("");
@@ -221,13 +225,18 @@ contract MultiUserWallet {
         emit SettingsUpdated(msg.sender, settings);
     }
 
-    function setFrozen(bool isFrozen)
+    function setFrozen(address owner, bool isFrozen)
         external
-        existingAccount(msg.sender)
+        validAddress(owner)
+        existingAccount(owner)
     {
-        AccountSettings storage settings = accounts[msg.sender].settings;
+        if (msg.sender != owner) {
+            requireAuthorizedKey(owner, Operation.SetFrozen);
+        }
+
+        AccountSettings storage settings = accounts[owner].settings;
         settings.isFrozen = isFrozen;
-        emit SettingsUpdated(msg.sender, settings);
+        emit SettingsUpdated(owner, settings);
     }
 
     function getAccount(address addr)
@@ -252,13 +261,14 @@ contract MultiUserWallet {
         nonExistingKey(msg.sender, keyId)
         futureTimestamp(expiresAt)
     {
-        AccountKey memory key = AccountKey(
-            perTxLimit,
-            totalBudget,
-            expiresAt,
-            operations,
-            true
-        );
+        AccountKey memory key = AccountKey({
+            perTxLimit: perTxLimit,
+            totalBudget: totalBudget,
+            spentBudget: 0,
+            expiresAt: expiresAt,
+            permissions: permissionsFromOperations(operations),
+            exists: true
+        });
         accountKeys[msg.sender][keyId] = key;
         accountKeyIds[msg.sender].push(keyId);
 
@@ -287,60 +297,100 @@ contract MultiUserWallet {
         return accountKeyIds[account];
     }
 
-    function grantKey(address to, bytes32 keyId)
+    function grantKey(address delegate, bytes32 keyId)
         external
-        validAddress(to)
+        validAddress(delegate)
         existingAccount(msg.sender)
         validKeyId(keyId)
         existingKey(msg.sender, keyId)
         nonExpiredKey(msg.sender, keyId)
     {
-        grantedKeys[msg.sender][to] = keyId;
+        grantedKeys[msg.sender][delegate] = keyId;
 
-        emit KeyGranted(msg.sender, to, keyId);
+        emit KeyGranted(msg.sender, delegate, keyId);
     }
 
-    function revokeKey(address to, bytes32 keyId)
+    function revokeKey(address delegate, bytes32 keyId)
         external
-        validAddress(to)
+        validAddress(delegate)
         existingAccount(msg.sender)
         validKeyId(keyId)
         existingKey(msg.sender, keyId)
     {
-        if (grantedKeys[msg.sender][to] != keyId) return;
+        if (grantedKeys[msg.sender][delegate] != keyId) return;
 
-        grantedKeys[msg.sender][to] = bytes32(0);
+        grantedKeys[msg.sender][delegate] = bytes32(0);
 
-        emit KeyRevoked(msg.sender, to, keyId);
+        emit KeyRevoked(msg.sender, delegate, keyId);
     }
 
     // helper methods
 
     function debitAccount(
-        address sender,
         address from,
-        uint256 amount
+        uint256 amount,
+        Operation operation
     )
         private
     {
-        require(from == sender, Unauthorized("Only address owner can transfer money"));
+        if (msg.sender != from) {
+            AccountKey storage key = requireAuthorizedKey(from, operation);
+            chargeKeyBudget(key, amount);
+        }
 
         Account storage account = accounts[from];
         require(account.balance >= amount, InsufficientBalance());
         require(!account.settings.isFrozen, AccountFrozen());
 
-        DailyUsage memory usage = getDailyUsage(account);
+        DailyUsage memory usage = currentDailyUsage(account);
         uint256 limit = account.settings.dailyLimit;
-        require(usage.spent <= limit && amount <= limit - usage.spent, TransferLimitExceed());
+        require(usage.spent <= limit && amount <= limit - usage.spent, DailyLimitExceeded());
 
         usage.spent += amount;
         account.dailyUsage = usage;
         account.balance -= amount;
     }
 
-    function getDailyUsage(Account storage account) private view returns (DailyUsage memory) {
+    function requireAuthorizedKey(address owner, Operation operation)
+        private
+        view
+        returns (AccountKey storage key)
+    {
+        key = accountKeys[owner][grantedKeys[owner][msg.sender]];
+        require(isActiveKey(key) && hasOperation(key.permissions, operation), Unauthorized(operation));
+    }
+
+    function chargeKeyBudget(AccountKey storage key, uint256 amount) private {
+        require(amount <= key.perTxLimit, KeyLimitExceeded());
+        require(amount <= key.totalBudget - key.spentBudget, KeyLimitExceeded());
+        key.spentBudget += amount;
+    }
+
+    function isActiveKey(AccountKey storage key) private view returns (bool) {
+        return key.exists && key.expiresAt > block.timestamp;
+    }
+
+    function currentDailyUsage(Account storage account) private view returns (DailyUsage memory) {
         uint256 today = block.timestamp / 1 days;
         if (account.dailyUsage.day == today) return account.dailyUsage;
         return DailyUsage({day: today, spent: 0});
+    }
+
+    function hasOperation(uint8 permissions, Operation operation) private pure returns (bool) {
+        return (permissions & operationBit(operation)) != 0;
+    }
+
+    function permissionsFromOperations(Operation[] calldata operations)
+        private
+        pure
+        returns (uint8 permissions)
+    {
+        for (uint256 i = 0; i < operations.length; ++i) {
+            permissions |= operationBit(operations[i]);
+        }
+    }
+
+    function operationBit(Operation operation) private pure returns (uint8) {
+        return uint8(1 << uint256(operation));
     }
 }
