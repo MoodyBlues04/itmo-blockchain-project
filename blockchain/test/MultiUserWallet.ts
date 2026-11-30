@@ -207,6 +207,125 @@ describe("MultiUserWallet", function () {
     });
   }
 
+  describe("payment requests", function () {
+    it("assigns unique IDs without reserving funds and exposes only existing requests", async function () {
+      const { wallet, alice, bob } = await networkHelpers.loadFixture(fundedWallet);
+      const issuer = wallet.connect(bob);
+      const before = await wallet.getAccount(alice.address);
+      expect(await issuer.createPaymentRequest.staticCall(alice.address, 200n)).to.equal(1n);
+      await expect(issuer.createPaymentRequest(alice.address, 200n))
+        .to.emit(wallet, "PaymentRequestCreated").withArgs(bob.address, alice.address, 1n, 200n);
+      await issuer.createPaymentRequest(alice.address, 1n);
+      expect(await wallet.getPaymentRequest(1n)).to.deep.equal([bob.address, alice.address, 200n, 0n]);
+      expect((await wallet.getPaymentRequest(2n)).amount).to.equal(1n);
+      expect(await wallet.getAccount(alice.address)).to.deep.equal(before);
+      for (const method of ["getPaymentRequest", "payPaymentRequest", "cancelPaymentRequest"] as const) {
+        await expect(wallet[method](0n)).to.be.revertedWithCustomError(wallet, "UnknownPaymentRequest");
+      }
+      await expect(issuer.createPaymentRequest(alice.address, 0n)).to.be.revertedWithCustomError(wallet, "InvalidAmount");
+      for (const payer of [bob.address, ...await invalidAddresses(wallet)]) {
+        await expect(issuer.createPaymentRequest(payer, 2n)).to.be.revertedWithCustomError(wallet, "InvalidAddress");
+      }
+    });
+
+    it("pays exactly once and preserves balances and status on failed attempts", async function () {
+      const { wallet, alice, bob, other } = await networkHelpers.loadFixture(fundedWallet);
+      const issuer = wallet.connect(bob);
+      await issuer.createPaymentRequest(alice.address, 15n);
+      await expect(wallet.connect(other).payPaymentRequest(1n)).to.be.revertedWithCustomError(wallet, "Unauthorized");
+      await wallet.setDailyLimit(10n);
+      await expect(wallet.payPaymentRequest(1n)).to.be.revertedWithCustomError(wallet, "DailyLimitExceeded");
+      expect((await wallet.getPaymentRequest(1n)).status).to.equal(0n);
+      expect((await wallet.getAccount(alice.address)).dailyUsage.spent).to.equal(0n);
+      await wallet.setDailyLimit(15n);
+      const payment = await wallet.payPaymentRequest(1n);
+      await expect(payment).to.emit(wallet, "InternalTransfer").withArgs(alice.address, bob.address, 15n);
+      await expect(payment).to.emit(wallet, "PaymentRequestPaid").withArgs(bob.address, alice.address, 1n);
+      expect((await wallet.getPaymentRequest(1n)).status).to.equal(1n);
+      await expect(issuer.cancelPaymentRequest(1n)).to.be.revertedWithCustomError(wallet, "PaymentRequestClosed");
+      await expect(wallet.payPaymentRequest(1n)).to.be.revertedWithCustomError(wallet, "PaymentRequestClosed");
+      expect((await wallet.getAccount(alice.address)).balance).to.equal(85n);
+      expect((await wallet.getAccount(bob.address)).balance).to.equal(25n);
+      expect(await ethers.provider.getBalance(wallet)).to.equal(110n);
+    });
+
+    it("allows only the requester to cancel and keeps cancelled requests closed", async function () {
+      const { wallet, alice, bob } = await networkHelpers.loadFixture(fundedWallet);
+      const issuer = wallet.connect(bob);
+      await issuer.createPaymentRequest(alice.address, 25n);
+      await expect(wallet.cancelPaymentRequest(1n)).to.be.revertedWithCustomError(wallet, "NotRequester");
+      await expect(issuer.cancelPaymentRequest(1n)).to.emit(wallet, "PaymentRequestCancelled")
+        .withArgs(bob.address, alice.address, 1n);
+      expect((await wallet.getPaymentRequest(1n)).status).to.equal(2n);
+      await expect(wallet.payPaymentRequest(1n)).to.be.revertedWithCustomError(wallet, "PaymentRequestClosed");
+      await expect(issuer.cancelPaymentRequest(1n)).to.be.revertedWithCustomError(wallet, "PaymentRequestClosed");
+    });
+
+    it("charges a delegate only for successful payments and observes the payer's freeze", async function () {
+      const { wallet, walletAsDelegate, keyId, alice, bob } = await networkHelpers.loadFixture(walletWithKey);
+      await wallet.connect(bob).createPaymentRequest(alice.address, 4n);
+      await wallet.setFrozen(alice.address, true);
+      await expect(walletAsDelegate.payPaymentRequest(1n)).to.be.revertedWithCustomError(wallet, "AccountFrozen");
+      expect((await wallet.getKey(alice.address, keyId)).spentBudget).to.equal(0n);
+      await wallet.setFrozen(alice.address, false);
+      await walletAsDelegate.payPaymentRequest(1n);
+      expect((await wallet.getKey(alice.address, keyId)).spentBudget).to.equal(4n);
+      expect((await wallet.getAccount(alice.address)).dailyUsage.spent).to.equal(4n);
+    });
+  });
+
+  describe("batch transfers", function () {
+    it("supports one to twenty entries and emits a transfer for each entry", async function () {
+      const { wallet, alice, bob, other } = await networkHelpers.loadFixture(fundedWallet);
+      await wallet.deposit(other.address, { value: 1n });
+      const item = { to: bob.address, amount: 1n };
+      await wallet.batchTransferInternal(alice.address, [item]);
+      const transfers = [...Array(19).fill(item), { to: other.address, amount: 2n }];
+      const tx = await wallet.batchTransferInternal(alice.address, transfers);
+      const receipt = await tx.wait();
+      const events = await wallet.queryFilter(wallet.filters.InternalTransfer(), receipt!.blockNumber, receipt!.blockNumber);
+      expect(events.map(e => [e.args.to, e.args.amount])).to.deep.equal(transfers.map(t => [t.to, t.amount]));
+      expect((await wallet.getAccount(alice.address)).balance).to.equal(78n);
+      expect((await wallet.getAccount(bob.address)).balance).to.equal(30n);
+      expect((await wallet.getAccount(other.address)).balance).to.equal(3n);
+      expect(await ethers.provider.getBalance(wallet)).to.equal(111n);
+      for (const items of [[], Array(21).fill(item)]) {
+        await expect(wallet.batchTransferInternal(alice.address, items)).to.be.revertedWithCustomError(wallet, "InvalidBatchSize");
+      }
+    });
+
+    it("applies the transaction cap, daily limit and key budget to the sum", async function () {
+      const { wallet, walletAsDelegate, alice, bob, keyId } = await networkHelpers.loadFixture(walletWithKey);
+      const batch = (amount: bigint) => [{ to: bob.address, amount: 2n }, { to: bob.address, amount }];
+      const send = (amount: bigint) => walletAsDelegate.batchTransferInternal(alice.address, batch(amount));
+      await expect(send(4n)).to.be.revertedWithCustomError(wallet, "KeyLimitExceeded");
+      await wallet.setDailyLimit(4n);
+      await expect(send(3n)).to.be.revertedWithCustomError(wallet, "DailyLimitExceeded");
+      await wallet.setDailyLimit(10n);
+      await send(3n);
+      await expect(send(2n)).to.be.revertedWithCustomError(wallet, "KeyLimitExceeded");
+      expect((await wallet.getKey(alice.address, keyId)).spentBudget).to.equal(5n);
+      expect((await wallet.getAccount(alice.address)).dailyUsage.spent).to.equal(5n);
+      expect((await wallet.getAccount(bob.address)).balance).to.equal(15n);
+    });
+
+    it("rolls back the whole batch if a later entry is invalid", async function () {
+      const { wallet, walletAsDelegate, alice, bob, other, keyId } = await networkHelpers.loadFixture(walletWithKey);
+      const before = await wallet.getAccount(alice.address);
+      const first = { to: bob.address, amount: 2n };
+      for (const [to, amount, error] of [
+        [alice.address, 1n, "InvalidAddress"], [other.address, 1n, "UnknownAddress"],
+        [ethers.ZeroAddress, 1n, "InvalidAddress"], [bob.address, 0n, "InvalidAmount"],
+      ] as const) {
+        await expect(walletAsDelegate.batchTransferInternal(alice.address, [first, { to, amount }]))
+          .to.be.revertedWithCustomError(wallet, error);
+      }
+      expect(await wallet.getAccount(alice.address)).to.deep.equal(before);
+      expect((await wallet.getAccount(bob.address)).balance).to.equal(10n);
+      expect((await wallet.getKey(alice.address, keyId)).spentBudget).to.equal(0n);
+    });
+  });
+
   describe("withdrawals", function () {
     for (const destination of ["owner", "external recipient"]) {
       it("pays ETH to the " + destination, async function () {

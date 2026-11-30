@@ -69,10 +69,13 @@ export async function readAccount(session, owner) {
   return { account, keys, block };
 }
 
-export async function readHistory(session, owner, end) {
+export async function readHistory(session, owner, end, snapshotBlock = end) {
   const start = Math.max(end - 499, 0);
   const topic = zeroPadValue(owner, 32);
-  const incoming = ['Deposited', 'InternalTransfer', 'Withdrawn', 'KeyGranted', 'KeyRevoked']
+  const incoming = [
+    'Deposited', 'InternalTransfer', 'Withdrawn', 'KeyGranted', 'KeyRevoked',
+    'PaymentRequestCreated', 'PaymentRequestPaid', 'PaymentRequestCancelled',
+  ]
     .map(name => iface.getEvent(name).topicHash);
   const filters = [[null, topic], [incoming, null, topic]];
   const pages = await Promise.all(filters.map(topics => session.provider.getLogs({
@@ -85,7 +88,13 @@ export async function readHistory(session, owner, end) {
   }
   const rows = [...unique.values()].sort((a, b) =>
     b.log.blockNumber - a.log.blockNumber || b.log.index - a.log.index);
-  return { start, rows };
+  const created = rows.filter(({ event }) => event.name === 'PaymentRequestCreated');
+  const requests = await Promise.all(created.map(async ({ event }) => {
+    const id = event.args.requestId;
+    const request = await session.contract.getPaymentRequest(id, { blockTag: snapshotBlock });
+    return { id, request };
+  }));
+  return { start, rows, requests };
 }
 
 export function eventText({ name, args: a }) {
@@ -99,11 +108,18 @@ export function eventText({ name, args: a }) {
     case 'KeyCreated': return 'Key created · ' + keyName(a.keyId);
     case 'KeyGranted': return 'Key granted · ' + keyName(a.keyId) + ' · ' + a.owner + ' → ' + a.delegate;
     case 'KeyRevoked': return 'Key revoked · ' + keyName(a.keyId) + ' · ' + a.owner + ' → ' + a.delegate;
+    case 'PaymentRequestCreated': return 'Request #' + a.requestId + ' created · ' + eth(a.amount);
+    case 'PaymentRequestPaid': return 'Request #' + a.requestId + ' paid';
+    case 'PaymentRequestCancelled': return 'Request #' + a.requestId + ' cancelled';
     default: return name;
   }
 }
 
 const errors = {
+  UnknownPaymentRequest: 'Payment request not found.',
+  PaymentRequestClosed: 'This request is already closed.',
+  NotRequester: 'Only the requester can cancel this request.',
+  InvalidBatchSize: 'A batch must contain 1 to 20 transfers.',
   InvalidAddress: 'This address is invalid for this action.',
   UnknownAddress: 'Make a deposit to open the internal account first.',
   InvalidAmount: 'Invalid amount.',

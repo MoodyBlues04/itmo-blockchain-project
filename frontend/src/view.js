@@ -1,3 +1,4 @@
+import { parseBatch } from './transactions.js';
 import { formatEther } from 'ethers';
 import { eth, eventText, keyName, rights, usageToday } from './wallet.js';
 
@@ -91,11 +92,13 @@ function renderKeys(keys, timestamp) {
 }
 
 export function resetAccountForms(owner) {
-  for (const form of ['payment', 'assignment', 'create-key']) el(form).reset();
+  for (const form of ['payment', 'assignment', 'create-key', 'create-request', 'batch']) el(form).reset();
   updatePaymentAction(owner);
+  updateBatchTotal();
 }
 
 export function renderAccount(session, owner, { account, keys, block }) {
+  el('create-request').hidden = owner !== session.sender;
   el('signer').textContent = session.sender;
   el('owner').textContent = owner;
   el('contract').textContent = session.contract.target;
@@ -122,4 +125,34 @@ export function showHistoryError(message) {
   el('history-range').textContent = 'Could not load account activity. ' + message;
   el('older').textContent = 'Try again';
   el('older').hidden = false;
+}
+
+export function updateBatchTotal() {
+  const text = field('batch', 'transfers').value;
+  const output = el('batch-total');
+  try {
+    const transfers = text.trim() ? parseBatch(text) : [];
+    const total = transfers.reduce((sum, item) => sum + item.amount, 0n);
+    output.textContent = 'Batch total: ' + eth(total);
+  } catch (error) {
+    output.textContent = error.message;
+  }
+}
+
+export function appendRequests(requests, owner, signer, onAction) {
+  const statuses = ['Open', 'Paid', 'Cancelled'];
+  for (const { id, request } of requests) {
+    const incoming = request.payer === owner;
+    const title = '#' + id + ' · ' + eth(request.amount) + ' · ' + statuses[Number(request.status)];
+    const detail = incoming ? 'From ' + request.requester : 'Payer ' + request.payer;
+    const item = listItem(title, detail);
+    if (request.status === 0n && (incoming || request.requester === signer)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = incoming ? 'Pay request' : 'Cancel request';
+      button.onclick = () => onAction(incoming ? 'payPaymentRequest' : 'cancelPaymentRequest', id);
+      item.append(button);
+    }
+    el(incoming ? 'incoming' : 'issued').append(item);
+  }
 }
