@@ -1,1 +1,302 @@
-/* Стили страницы кошелька. */
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #182a27;
+  background: #f3f5f0;
+  font-size: 16px;
+}
+
+body {
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem max(5vw, calc((100vw - 68rem) / 2));
+  background: #14392f;
+  color: #fff;
+}
+
+.brand {
+  font-weight: 700;
+  font-size: 1.25rem;
+  letter-spacing: -.035em;
+}
+
+.brand i {
+  color: #b8db93;
+  margin: 0 .2em;
+}
+
+#network {
+  font-size: .85rem;
+  color: #d2e5cf;
+}
+
+main {
+  width: min(68rem, 92%);
+  margin: 2.5rem auto 5rem;
+}
+
+.panel,
+.summary {
+  background: #fff;
+  border: 1px solid #d9e1d6;
+  border-radius: 1rem;
+  padding: clamp(1.2rem, 3vw, 2rem);
+  margin-bottom: 1rem;
+  min-width: 0;
+}
+
+#connection {
+  max-width: 40rem;
+  margin: 8vh auto 1rem;
+}
+
+h1,
+h2,
+h3,
+p,
+dl {
+  margin: 0;
+}
+
+h1 {
+  font-size: clamp(1.5rem, 4vw, 2.2rem);
+  letter-spacing: -.045em;
+}
+
+h2 {
+  font-size: 1.4rem;
+  letter-spacing: -.035em;
+  margin-bottom: 1rem;
+}
+
+h3 {
+  font-size: 1.1rem;
+}
+
+p,
+small,
+dt {
+  line-height: 1.5;
+}
+
+p,
+dt,
+.records small {
+  color: #50635c;
+}
+
+form {
+  display: grid;
+  gap: .95rem;
+  align-content: start;
+}
+
+label,
+fieldset {
+  display: grid;
+  gap: .4rem;
+  font-weight: 550;
+  font-size: .9rem;
+}
+
+input,
+select,
+button {
+  font: inherit;
+}
+
+input:not([type=checkbox]),
+select {
+  width: 100%;
+  min-width: 0;
+  padding: .75rem .8rem;
+  border-radius: .45rem;
+  border: 1px solid #9caf9f;
+  color: inherit;
+  background: #fcfdfa;
+  font-size: 1rem;
+}
+
+button {
+  justify-self: start;
+  border: 1px solid transparent;
+  border-radius: .5rem;
+  background: #195540;
+  color: white;
+  padding: .7rem 1.05rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+button:hover {
+  background: #113d30;
+}
+
+button.secondary {
+  border-color: #9caf9f;
+  background: white;
+  color: #234c3a;
+}
+
+button.ghost {
+  border-color: #739d89;
+  background: transparent;
+  color: white;
+}
+
+:focus-visible {
+  outline: 3px solid #4387bd;
+  outline-offset: 2px;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.summary {
+  color: white;
+  background: #194c40;
+  border-color: transparent;
+}
+
+.summary p,
+.summary dt {
+  color: #d7ead4;
+}
+
+.summary-head,
+.buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .6rem;
+}
+
+.summary-head {
+  justify-content: space-between;
+  margin-bottom: 1.4rem;
+}
+
+.balance {
+  font-size: clamp(2rem, 6vw, 4.5rem);
+  line-height: 1.2;
+  letter-spacing: -.055em;
+  overflow-wrap: anywhere;
+}
+
+.balance small {
+  font-size: .45em;
+  font-weight: 500;
+  color: #bcdf94;
+}
+
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 3rem;
+  margin: 1.4rem 0 1rem;
+}
+
+dd {
+  margin: .25rem 0;
+  overflow-wrap: anywhere;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: .4rem 1rem;
+  align-items: baseline;
+  margin-bottom: 1.4rem;
+}
+
+.details dd,
+.records small {
+  font-variant-numeric: tabular-nums;
+}
+
+#access-help,
+#history-range {
+  margin-bottom: 1rem;
+}
+
+#freeze {
+  margin-top: 1.5rem;
+}
+
+#status:not(:empty) {
+  margin: 1rem auto;
+  background: #e4eddc;
+  color: #254b34;
+  padding: 1rem;
+  border-radius: .5rem;
+  overflow-wrap: anywhere;
+}
+
+.records {
+  padding: 0;
+  margin: 0 0 1rem;
+  list-style: none;
+}
+
+.records li {
+  display: grid;
+  gap: .25rem;
+  padding: .75rem 0;
+  border-bottom: 1px solid #e2e8e0;
+  overflow-wrap: anywhere;
+}
+
+.records strong {
+  font-weight: 550;
+}
+
+fieldset {
+  margin: 0;
+  padding: .75rem;
+  border: 1px solid #c9d5c6;
+  border-radius: .45rem;
+}
+
+fieldset label {
+  display: flex;
+  align-items: center;
+}
+
+@media (max-width: 700px) {
+  .columns {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  #management {
+    gap: 2rem;
+  }
+
+  .details {
+    display: block;
+  }
+
+  .details dd {
+    margin-bottom: .6rem;
+  }
+
+  main {
+    margin-top: 1rem;
+  }
+}
