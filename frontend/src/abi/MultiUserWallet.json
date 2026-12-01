@@ -67,7 +67,7 @@
   {
     "inputs": [
       {
-        "internalType": "enum MultiUserWallet.Operation",
+        "internalType": "enum IMultiUserWallet.Operation",
         "name": "operation",
         "type": "uint8"
       }
@@ -78,12 +78,12 @@
   {
     "inputs": [
       {
-        "internalType": "enum MultiUserWallet.RequestStatus",
+        "internalType": "enum IMultiUserWallet.RequestStatus",
         "name": "expected",
         "type": "uint8"
       },
       {
-        "internalType": "enum MultiUserWallet.RequestStatus",
+        "internalType": "enum IMultiUserWallet.RequestStatus",
         "name": "actual",
         "type": "uint8"
       }
@@ -205,7 +205,7 @@
           }
         ],
         "indexed": false,
-        "internalType": "struct MultiUserWallet.AccountKey",
+        "internalType": "struct IMultiUserWallet.AccountKey",
         "name": "key",
         "type": "tuple"
       }
@@ -380,7 +380,7 @@
           }
         ],
         "indexed": false,
-        "internalType": "struct MultiUserWallet.AccountSettings",
+        "internalType": "struct IMultiUserWallet.AccountSettings",
         "name": "newSettings",
         "type": "tuple"
       }
@@ -433,7 +433,7 @@
             "type": "uint256"
           }
         ],
-        "internalType": "struct MultiUserWallet.TransferItem[]",
+        "internalType": "struct IMultiUserWallet.TransferItem[]",
         "name": "transfers",
         "type": "tuple[]"
       }
@@ -479,7 +479,7 @@
         "type": "uint256"
       },
       {
-        "internalType": "enum MultiUserWallet.Operation[]",
+        "internalType": "enum IMultiUserWallet.Operation[]",
         "name": "operations",
         "type": "uint8[]"
       }
@@ -556,7 +556,7 @@
                 "type": "bool"
               }
             ],
-            "internalType": "struct MultiUserWallet.AccountSettings",
+            "internalType": "struct IMultiUserWallet.AccountSettings",
             "name": "settings",
             "type": "tuple"
           },
@@ -573,7 +573,7 @@
                 "type": "uint256"
               }
             ],
-            "internalType": "struct MultiUserWallet.DailyUsage",
+            "internalType": "struct IMultiUserWallet.DailyUsage",
             "name": "dailyUsage",
             "type": "tuple"
           },
@@ -583,7 +583,7 @@
             "type": "bool"
           }
         ],
-        "internalType": "struct MultiUserWallet.Account",
+        "internalType": "struct IMultiUserWallet.Account",
         "name": "",
         "type": "tuple"
       }
@@ -639,7 +639,7 @@
             "type": "bool"
           }
         ],
-        "internalType": "struct MultiUserWallet.AccountKey",
+        "internalType": "struct IMultiUserWallet.AccountKey",
         "name": "",
         "type": "tuple"
       }
@@ -694,12 +694,12 @@
             "type": "uint256"
           },
           {
-            "internalType": "enum MultiUserWallet.RequestStatus",
+            "internalType": "enum IMultiUserWallet.RequestStatus",
             "name": "status",
             "type": "uint8"
           }
         ],
-        "internalType": "struct MultiUserWallet.PaymentRequest",
+        "internalType": "struct IMultiUserWallet.PaymentRequest",
         "name": "",
         "type": "tuple"
       }
