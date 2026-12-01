@@ -82,3 +82,18 @@ it('loads a historical request with its status at the current account snapshot',
   expect(getPaymentRequest).toHaveBeenCalledWith(7n, { blockTag: 1200 });
   expect(page.requests).toEqual([{ id: 7n, request }]);
 });
+
+it.each([[1, 'Paid'], [2, 'Cancelled']])('decodes request status %i', (actual, status) => {
+  const data = new Interface(abi).encodeErrorResult('UnexpectedRequestStatus', [0, actual]);
+  expect(errorText({ data })).toBe(`Expected request status Open, got ${status}.`);
+});
+
+it.each([1, 20])('accepts a batch of %i transfers', size => {
+  const line = '0x' + '11'.repeat(20) + ' 1';
+  expect(parseBatch(Array(size).fill(line).join('\n'))).toHaveLength(size);
+});
+
+it('explains the batch size error returned by the contract', () => {
+  const data = new Interface(abi).encodeErrorResult('IllegalTransferBatchSize');
+  expect(errorText({ data })).toBe('A batch must contain 1 to 20 transfers.');
+});

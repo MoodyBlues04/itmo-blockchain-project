@@ -1,8 +1,9 @@
+import { MAX_BATCH_SIZE } from './constants.js';
 import { address, amount, keyId } from './wallet.js';
 
 export function parseBatch(text) {
   const lines = text.trim().split(/\r?\n/).filter(line => line.trim());
-  if (!lines.length || lines.length > 20) throw new Error('Enter 1 to 20 transfers.');
+  if (!lines.length || lines.length > MAX_BATCH_SIZE) throw new Error(`Enter 1 to ${MAX_BATCH_SIZE} transfers.`);
   return lines.map((line, index) => {
     const parts = line.trim().split(/\s+/);
     if (parts.length !== 2) throw new Error('Enter an address and amount on line ' + (index + 1) + '.');

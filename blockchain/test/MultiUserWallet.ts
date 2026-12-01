@@ -242,8 +242,10 @@ describe("MultiUserWallet", function () {
       await expect(payment).to.emit(wallet, "InternalTransfer").withArgs(alice.address, bob.address, 15n);
       await expect(payment).to.emit(wallet, "PaymentRequestPaid").withArgs(bob.address, alice.address, 1n);
       expect((await wallet.getPaymentRequest(1n)).status).to.equal(1n);
-      await expect(issuer.cancelPaymentRequest(1n)).to.be.revertedWithCustomError(wallet, "PaymentRequestClosed");
-      await expect(wallet.payPaymentRequest(1n)).to.be.revertedWithCustomError(wallet, "PaymentRequestClosed");
+      await expect(issuer.cancelPaymentRequest(1n))
+        .to.be.revertedWithCustomError(wallet, "UnexpectedRequestStatus").withArgs(0n, 1n);
+      await expect(wallet.payPaymentRequest(1n))
+        .to.be.revertedWithCustomError(wallet, "UnexpectedRequestStatus").withArgs(0n, 1n);
       expect((await wallet.getAccount(alice.address)).balance).to.equal(85n);
       expect((await wallet.getAccount(bob.address)).balance).to.equal(25n);
       expect(await ethers.provider.getBalance(wallet)).to.equal(110n);
@@ -253,12 +255,14 @@ describe("MultiUserWallet", function () {
       const { wallet, alice, bob } = await networkHelpers.loadFixture(fundedWallet);
       const issuer = wallet.connect(bob);
       await issuer.createPaymentRequest(alice.address, 25n);
-      await expect(wallet.cancelPaymentRequest(1n)).to.be.revertedWithCustomError(wallet, "NotRequester");
+      await expect(wallet.cancelPaymentRequest(1n)).to.be.revertedWithCustomError(wallet, "IllegalPaymentRequestAccess");
       await expect(issuer.cancelPaymentRequest(1n)).to.emit(wallet, "PaymentRequestCancelled")
         .withArgs(bob.address, alice.address, 1n);
       expect((await wallet.getPaymentRequest(1n)).status).to.equal(2n);
-      await expect(wallet.payPaymentRequest(1n)).to.be.revertedWithCustomError(wallet, "PaymentRequestClosed");
-      await expect(issuer.cancelPaymentRequest(1n)).to.be.revertedWithCustomError(wallet, "PaymentRequestClosed");
+      await expect(wallet.payPaymentRequest(1n))
+        .to.be.revertedWithCustomError(wallet, "UnexpectedRequestStatus").withArgs(0n, 2n);
+      await expect(issuer.cancelPaymentRequest(1n))
+        .to.be.revertedWithCustomError(wallet, "UnexpectedRequestStatus").withArgs(0n, 2n);
     });
 
     it("charges a delegate only for successful payments and observes the payer's freeze", async function () {
@@ -290,7 +294,7 @@ describe("MultiUserWallet", function () {
       expect((await wallet.getAccount(other.address)).balance).to.equal(3n);
       expect(await ethers.provider.getBalance(wallet)).to.equal(111n);
       for (const items of [[], Array(21).fill(item)]) {
-        await expect(wallet.batchTransferInternal(alice.address, items)).to.be.revertedWithCustomError(wallet, "InvalidBatchSize");
+        await expect(wallet.batchTransferInternal(alice.address, items)).to.be.revertedWithCustomError(wallet, "IllegalTransferBatchSize");
       }
     });
 

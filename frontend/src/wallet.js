@@ -1,3 +1,4 @@
+import { MAX_BATCH_SIZE, REQUEST_STATUSES } from './constants.js';
 import {
   BrowserProvider, Contract, Interface, ZeroAddress, ZeroHash, decodeBytes32String,
   encodeBytes32String, formatEther, getAddress, isHexString, parseEther, zeroPadValue,
@@ -117,9 +118,8 @@ export function eventText({ name, args: a }) {
 
 const errors = {
   UnknownPaymentRequest: 'Payment request not found.',
-  PaymentRequestClosed: 'This request is already closed.',
-  NotRequester: 'Only the requester can cancel this request.',
-  InvalidBatchSize: 'A batch must contain 1 to 20 transfers.',
+  IllegalPaymentRequestAccess: 'Only the requester can cancel this request.',
+  IllegalTransferBatchSize: `A batch must contain 1 to ${MAX_BATCH_SIZE} transfers.`,
   InvalidAddress: 'This address is invalid for this action.',
   UnknownAddress: 'Make a deposit to open the internal account first.',
   InvalidAmount: 'Invalid amount.',
@@ -142,7 +142,12 @@ export function errorText(error) {
   const hex = typeof data === 'string' ? data : data?.data;
   if (isHexString(hex)) {
     try {
-      const message = errors[iface.parseError(hex)?.name];
+      const decoded = iface.parseError(hex);
+      if (decoded?.name === 'UnexpectedRequestStatus') {
+        const [expected, actual] = decoded.args;
+        return `Expected request status ${REQUEST_STATUSES[expected]}, got ${REQUEST_STATUSES[actual]}.`;
+      }
+      const message = errors[decoded?.name];
       if (message) return message;
     } catch {}
   }

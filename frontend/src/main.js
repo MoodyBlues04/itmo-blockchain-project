@@ -1,8 +1,11 @@
+import { MAX_BATCH_SIZE } from './constants.js';
 import { address, connectWallet, errorText, readAccount, readHistory } from './wallet.js';
 import { matchesConnectedWallet, sendTransaction, transactionForms } from './transactions.js';
 import {
   appendRequests, updateBatchTotal, appendHistory, el, field, renderAccount, resetAccountForms, setStatus, showHistoryError, updatePaymentAction,
 } from './view.js';
+
+el('max-batch-size').textContent = MAX_BATCH_SIZE;
 
 const injected = window.ethereum;
 let session;

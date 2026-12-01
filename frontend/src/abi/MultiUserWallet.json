@@ -21,6 +21,11 @@
   },
   {
     "inputs": [],
+    "name": "IllegalTransferBatchSize",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "InsufficientBalance",
     "type": "error"
   },
@@ -41,11 +46,6 @@
   },
   {
     "inputs": [],
-    "name": "InvalidBatchSize",
-    "type": "error"
-  },
-  {
-    "inputs": [],
     "name": "KeyIdDuplicate",
     "type": "error"
   },
@@ -56,12 +56,7 @@
   },
   {
     "inputs": [],
-    "name": "NotRequester",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "PaymentRequestClosed",
+    "name": "IllegalPaymentRequestAccess",
     "type": "error"
   },
   {
@@ -78,6 +73,22 @@
       }
     ],
     "name": "Unauthorized",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "enum MultiUserWallet.RequestStatus",
+        "name": "expected",
+        "type": "uint8"
+      },
+      {
+        "internalType": "enum MultiUserWallet.RequestStatus",
+        "name": "actual",
+        "type": "uint8"
+      }
+    ],
+    "name": "UnexpectedRequestStatus",
     "type": "error"
   },
   {

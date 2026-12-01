@@ -49,7 +49,7 @@
         <label>Recipients and amounts in ETH
           <textarea name="transfers" rows="4" placeholder="0x… 0.25" required></textarea>
         </label>
-        <p>Enter one address and amount per line, up to 20 transfers.</p>
+        <p>Enter one address and amount per line, up to <span id="max-batch-size"></span> transfers.</p>
         <output id="batch-total" aria-live="polite"></output>
         <button>Review batch in wallet</button>
       </form>

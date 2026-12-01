@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.34;
 
+import {IdAutoGenerator} from "./lib/IdAutoGenerator.sol";
+
 contract MultiUserWallet {
+    using IdAutoGenerator for IdAutoGenerator.Seq;
+
     // data-types
 
     struct AccountSettings {
@@ -55,8 +59,12 @@ contract MultiUserWallet {
 
     // properties
 
+    uint256 private constant MAX_BATCH_SIZE = 20;
+
     uint256 private totalBalances;
-    uint256 private lastRequestId;
+    /// @notice Issues sequential payment request IDs starting at 1.
+    IdAutoGenerator.Seq private paymentRequestIdSeq;
+    /// @notice Requests by ID. A zero requester marks an unused ID.
     mapping(uint256 => PaymentRequest) private paymentRequests;
 
     mapping(address => Account) private accounts;
@@ -135,9 +143,9 @@ contract MultiUserWallet {
     error IllegalTimestamp();
 
     error UnknownPaymentRequest();
-    error PaymentRequestClosed();
-    error NotRequester();
-    error InvalidBatchSize();
+    error UnexpectedRequestStatus(RequestStatus expected, RequestStatus actual);
+    error IllegalPaymentRequestAccess();
+    error IllegalTransferBatchSize();
 
     // modifiers
 
@@ -171,6 +179,11 @@ contract MultiUserWallet {
         _;
     }
 
+
+    modifier validBatchSize(uint256 size) {
+        require(size > 0 && size <= MAX_BATCH_SIZE, IllegalTransferBatchSize());
+        _;
+    }
 
     modifier positiveAmount(uint256 amount) {
         require(amount > 0, InvalidAmount());
@@ -219,8 +232,8 @@ contract MultiUserWallet {
         external
         validAddress(from)
         existingAccount(from)
+        validBatchSize(transfers.length)
     {
-        require(transfers.length > 0 && transfers.length <= 20, InvalidBatchSize());
         uint256 total;
         for (uint256 i = 0; i < transfers.length; ++i) {
             TransferItem calldata item = transfers[i];
@@ -240,25 +253,25 @@ contract MultiUserWallet {
         returns (uint256 requestId)
     {
         require(payer != msg.sender, InvalidAddress());
-        requestId = ++lastRequestId;
+        requestId = paymentRequestIdSeq.next();
         paymentRequests[requestId] = PaymentRequest(msg.sender, payer, amount, RequestStatus.Open);
         emit PaymentRequestCreated(msg.sender, payer, requestId, amount);
     }
 
     function getPaymentRequest(uint256 requestId) external view returns (PaymentRequest memory) {
-        return lookupRequest(requestId);
+        return getRequest(requestId);
     }
 
     function payPaymentRequest(uint256 requestId) external {
-        PaymentRequest storage request = openRequest(requestId);
+        PaymentRequest storage request = requireRequest(requestId, RequestStatus.Open);
         transferInternal(request.payer, request.requester, request.amount);
         request.status = RequestStatus.Paid;
         emit PaymentRequestPaid(request.requester, request.payer, requestId);
     }
 
     function cancelPaymentRequest(uint256 requestId) external {
-        PaymentRequest storage request = openRequest(requestId);
-        require(msg.sender == request.requester, NotRequester());
+        PaymentRequest storage request = requireRequest(requestId, RequestStatus.Open);
+        require(msg.sender == request.requester, IllegalPaymentRequestAccess());
         request.status = RequestStatus.Cancelled;
         emit PaymentRequestCancelled(request.requester, request.payer, requestId);
     }
@@ -393,14 +406,14 @@ contract MultiUserWallet {
 
     // helper methods
 
-    function lookupRequest(uint256 requestId) private view returns (PaymentRequest storage request) {
-        request = paymentRequests[requestId];
-        require(request.requester != address(0), UnknownPaymentRequest());
+    function requireRequest(uint256 requestId, RequestStatus expectedStatus) private view returns (PaymentRequest storage request) {
+        request = getRequest(requestId);
+        require(request.status == expectedStatus, UnexpectedRequestStatus(expectedStatus, request.status));
     }
 
-    function openRequest(uint256 requestId) private view returns (PaymentRequest storage request) {
-        request = lookupRequest(requestId);
-        require(request.status == RequestStatus.Open, PaymentRequestClosed());
+    function getRequest(uint256 requestId) private view returns (PaymentRequest storage request) {
+        request = paymentRequests[requestId];
+        require(request.requester != address(0), UnknownPaymentRequest());
     }
 
     function validateTransfer(address from, address to, uint256 amount)

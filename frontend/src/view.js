@@ -1,3 +1,4 @@
+import { REQUEST_STATUSES } from './constants.js';
 import { parseBatch } from './transactions.js';
 import { formatEther } from 'ethers';
 import { eth, eventText, keyName, rights, usageToday } from './wallet.js';
@@ -140,10 +141,9 @@ export function updateBatchTotal() {
 }
 
 export function appendRequests(requests, owner, signer, onAction) {
-  const statuses = ['Open', 'Paid', 'Cancelled'];
   for (const { id, request } of requests) {
     const incoming = request.payer === owner;
-    const title = '#' + id + ' · ' + eth(request.amount) + ' · ' + statuses[Number(request.status)];
+    const title = '#' + id + ' · ' + eth(request.amount) + ' · ' + REQUEST_STATUSES[Number(request.status)];
     const detail = incoming ? 'From ' + request.requester : 'Payer ' + request.payer;
     const item = listItem(title, detail);
     if (request.status === 0n && (incoming || request.requester === signer)) {
