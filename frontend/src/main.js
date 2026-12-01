@@ -1,7 +1,7 @@
 import { address, connectWallet, errorText, readAccount, readHistory } from './wallet.js';
 import { matchesConnectedWallet, sendTransaction, transactionForms } from './transactions.js';
 import {
-  appendHistory, el, field, renderAccount, resetAccountForms, setStatus, showHistoryError, updatePaymentAction,
+  appendRequests, updateBatchTotal, appendHistory, el, field, renderAccount, resetAccountForms, setStatus, showHistoryError, updatePaymentAction,
 } from './view.js';
 
 const injected = window.ethereum;
@@ -51,9 +51,10 @@ function bindAction(id, eventName, action) {
 
 async function loadHistoryPage(version) {
   try {
-    const page = await readHistory(session, owner, nextHistoryEnd);
+    const page = await readHistory(session, owner, nextHistoryEnd, latestBlock);
     if (version !== revision) return;
     appendHistory(page, latestBlock);
+    appendRequests(page.requests, owner, session.sender, actOnRequest);
     nextHistoryEnd = page.start - 1;
   } catch (error) {
     if (version === revision) showHistoryError(errorText(error));
@@ -70,7 +71,7 @@ async function showAccount(nextOwner, version) {
 
   latestBlock = snapshot.block.number;
   nextHistoryEnd = latestBlock;
-  el('history').replaceChildren();
+  for (const id of ['history', 'incoming', 'issued']) el(id).replaceChildren();
   await loadHistoryPage(version);
 }
 
@@ -100,6 +101,10 @@ async function refreshAfterConfirmation(hash, version) {
   }
 }
 
+function actOnRequest(method, id) {
+  runAction(version => submitTransaction({ method, args: [id] }, version));
+}
+
 async function submitTransaction(call, version) {
   const active = session;
   const matches = await matchesConnectedWallet(injected, active);
@@ -127,6 +132,7 @@ bindAction('select-account', 'submit', version => showAccount(address(field('sel
 bindAction('my-account', 'click', version => showAccount(session.sender, version));
 bindAction('refresh', 'click', version => showAccount(owner, version));
 bindAction('older', 'click', loadHistoryPage);
+field('batch', 'transfers').oninput = updateBatchTotal;
 field('payment', 'action').onchange = () => updatePaymentAction(owner);
 
 for (const [formId, prepare] of Object.entries(transactionForms)) {

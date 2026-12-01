@@ -1,3 +1,4 @@
+import { parseBatch, transactionForms } from './transactions.js';
 import { describe, expect, it, vi } from 'vitest';
 import { Interface, ZeroHash, parseEther } from 'ethers';
 import abi from './abi/MultiUserWallet.json' with { type: 'json' };
@@ -47,4 +48,37 @@ it('includes self-deposits once when both indexed address filters match', async 
   expect(page.rows).toHaveLength(1);
   expect(page.rows[0].event.name).toBe('Deposited');
   expect(getLogs).toHaveBeenCalledTimes(2);
+});
+
+it('builds one batch call and preserves duplicate recipients and exact wei amounts', () => {
+  const owner = '0x' + '11'.repeat(20);
+  const recipient = '0x' + '22'.repeat(20);
+  const input = new FormData();
+  input.set('transfers', recipient + ' 0,1\n' + recipient + ' 0.000000000000000001');
+  const call = transactionForms.batch(input, owner);
+  expect(call.method).toBe('batchTransferInternal');
+  expect(call.args).toEqual([owner, [
+    { to: recipient, amount: parseEther('0.1') }, { to: recipient, amount: 1n },
+  ]]);
+  for (const invalid of ['', recipient, recipient + ' 0', 'bad 1', Array(21).fill(recipient + ' 1').join('\n')]) {
+    expect(() => parseBatch(invalid)).toThrow();
+  }
+});
+
+it('loads a historical request with its status at the current account snapshot', async () => {
+  const iface = new Interface(abi);
+  const payer = '0x' + '11'.repeat(20);
+  const requester = '0x' + '22'.repeat(20);
+  const log = {
+    ...iface.encodeEventLog('PaymentRequestCreated', [requester, payer, 7n, 25n]),
+    blockHash: ZeroHash, blockNumber: 5, index: 0,
+  };
+  const getLogs = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([log]);
+  const request = { requester, payer, amount: 25n, status: 1n };
+  const getPaymentRequest = vi.fn().mockResolvedValue(request);
+  const session = { provider: { getLogs }, contract: { target: requester, getPaymentRequest } };
+  const page = await readHistory(session, payer, 499, 1200);
+  expect(getLogs.mock.calls[1][0].topics[0]).toContain(iface.getEvent('PaymentRequestCreated').topicHash);
+  expect(getPaymentRequest).toHaveBeenCalledWith(7n, { blockTag: 1200 });
+  expect(page.requests).toEqual([{ id: 7n, request }]);
 });

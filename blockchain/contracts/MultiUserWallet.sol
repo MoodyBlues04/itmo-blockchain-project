@@ -39,9 +39,25 @@ contract MultiUserWallet {
         bool exists;
     }
 
+    enum RequestStatus { Open, Paid, Cancelled }
+
+    struct PaymentRequest {
+        address requester;
+        address payer;
+        uint256 amount;
+        RequestStatus status;
+    }
+
+    struct TransferItem {
+        address to;
+        uint256 amount;
+    }
+
     // properties
 
     uint256 private totalBalances;
+    uint256 private lastRequestId;
+    mapping(uint256 => PaymentRequest) private paymentRequests;
 
     mapping(address => Account) private accounts;
 
@@ -69,6 +85,10 @@ contract MultiUserWallet {
     event KeyGranted(address indexed owner, address indexed delegate, bytes32 keyId);
 
     event KeyRevoked(address indexed owner, address indexed delegate, bytes32 keyId);
+
+    event PaymentRequestCreated(address indexed requester, address indexed payer, uint256 indexed requestId, uint256 amount);
+    event PaymentRequestPaid(address indexed requester, address indexed payer, uint256 indexed requestId);
+    event PaymentRequestCancelled(address indexed requester, address indexed payer, uint256 indexed requestId);
 
     // errors
 
@@ -113,6 +133,11 @@ contract MultiUserWallet {
 
     /// @notice Passed timestamp is illegal
     error IllegalTimestamp();
+
+    error UnknownPaymentRequest();
+    error PaymentRequestClosed();
+    error NotRequester();
+    error InvalidBatchSize();
 
     // modifiers
 
@@ -181,19 +206,61 @@ contract MultiUserWallet {
         address to,
         uint256 amount
     )
+        public
+        validAddress(from)
+        existingAccount(from)
+    {
+        validateTransfer(from, to, amount);
+        debitAccount(from, amount, Operation.InternalTransfer);
+        creditTransfer(from, to, amount);
+    }
+
+    function batchTransferInternal(address from, TransferItem[] calldata transfers)
         external
         validAddress(from)
         existingAccount(from)
-        validAddress(to)
-        existingAccount(to)
-        positiveAmount(amount)
     {
-        require(from != to, InvalidAddress());
+        require(transfers.length > 0 && transfers.length <= 20, InvalidBatchSize());
+        uint256 total;
+        for (uint256 i = 0; i < transfers.length; ++i) {
+            TransferItem calldata item = transfers[i];
+            validateTransfer(from, item.to, item.amount);
+            total += item.amount;
+        }
+        debitAccount(from, total, Operation.InternalTransfer);
+        for (uint256 i = 0; i < transfers.length; ++i) {
+            creditTransfer(from, transfers[i].to, transfers[i].amount);
+        }
+    }
 
-        debitAccount(from, amount, Operation.InternalTransfer);
-        accounts[to].balance += amount;
+    function createPaymentRequest(address payer, uint256 amount)
+        external
+        validAddress(payer)
+        positiveAmount(amount)
+        returns (uint256 requestId)
+    {
+        require(payer != msg.sender, InvalidAddress());
+        requestId = ++lastRequestId;
+        paymentRequests[requestId] = PaymentRequest(msg.sender, payer, amount, RequestStatus.Open);
+        emit PaymentRequestCreated(msg.sender, payer, requestId, amount);
+    }
 
-        emit InternalTransfer(from, to, amount);
+    function getPaymentRequest(uint256 requestId) external view returns (PaymentRequest memory) {
+        return lookupRequest(requestId);
+    }
+
+    function payPaymentRequest(uint256 requestId) external {
+        PaymentRequest storage request = openRequest(requestId);
+        transferInternal(request.payer, request.requester, request.amount);
+        request.status = RequestStatus.Paid;
+        emit PaymentRequestPaid(request.requester, request.payer, requestId);
+    }
+
+    function cancelPaymentRequest(uint256 requestId) external {
+        PaymentRequest storage request = openRequest(requestId);
+        require(msg.sender == request.requester, NotRequester());
+        request.status = RequestStatus.Cancelled;
+        emit PaymentRequestCancelled(request.requester, request.payer, requestId);
     }
 
     function withdraw(
@@ -325,6 +392,31 @@ contract MultiUserWallet {
     }
 
     // helper methods
+
+    function lookupRequest(uint256 requestId) private view returns (PaymentRequest storage request) {
+        request = paymentRequests[requestId];
+        require(request.requester != address(0), UnknownPaymentRequest());
+    }
+
+    function openRequest(uint256 requestId) private view returns (PaymentRequest storage request) {
+        request = lookupRequest(requestId);
+        require(request.status == RequestStatus.Open, PaymentRequestClosed());
+    }
+
+    function validateTransfer(address from, address to, uint256 amount)
+        private
+        view
+        validAddress(to)
+        existingAccount(to)
+        positiveAmount(amount)
+    {
+        require(from != to, InvalidAddress());
+    }
+
+    function creditTransfer(address from, address to, uint256 amount) private {
+        accounts[to].balance += amount;
+        emit InternalTransfer(from, to, amount);
+    }
 
     function debitAccount(
         address from,

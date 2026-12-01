@@ -43,6 +43,17 @@
         <form id="freeze"><button class="secondary"></button></form>
       </section>
     </div>
+    <section class="panel">
+      <h2>Batch transfer</h2>
+      <form id="batch">
+        <label>Recipients and amounts in ETH
+          <textarea name="transfers" rows="4" placeholder="0x… 0.25" required></textarea>
+        </label>
+        <p>Enter one address and amount per line, up to 20 transfers.</p>
+        <output id="batch-total" aria-live="polite"></output>
+        <button>Review batch in wallet</button>
+      </form>
+    </section>
     <section class="panel"><h2>Temporary keys</h2><ul id="keys" class="records"></ul>
       <div id="management" class="columns">
         <form id="create-key"><h3>New key</h3>
@@ -52,6 +63,19 @@
         </form>
         <form id="assignment"><h3>Delegate access</h3><label>Key<select name="id" required></select></label><label>Delegate address<input name="delegate" placeholder="0x…" required></label><label>Action<select name="action"><option value="grantKey">Grant key</option><option value="revokeKey">Revoke key</option></select></label><p>Granting a key replaces the previous key for this delegate. All delegates with the same key share its budget.</p><button>Apply</button></form>
       </div>
+    </section>
+    <section class="panel" id="requests">
+      <h2>Payment requests</h2>
+      <form id="create-request">
+        <label>Payer address<input name="payer" placeholder="0x…" required></label>
+        <label>Amount (ETH)<input name="amount" inputmode="decimal" required></label>
+        <button>Create request</button>
+      </form>
+      <h3>Incoming</h3>
+      <ul id="incoming" class="records request-list"></ul>
+      <h3>Issued</h3>
+      <ul id="issued" class="records request-list"></ul>
+      <p>Load older blocks in account history to see earlier requests.</p>
     </section>
     <section class="panel"><h2>Account history</h2><p id="history-range"></p><ul id="history" class="records"></ul><button id="older" class="secondary" hidden>Load older blocks</button></section>
   </div>

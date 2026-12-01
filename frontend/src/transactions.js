@@ -1,5 +1,15 @@
 import { address, amount, keyId } from './wallet.js';
 
+export function parseBatch(text) {
+  const lines = text.trim().split(/\r?\n/).filter(line => line.trim());
+  if (!lines.length || lines.length > 20) throw new Error('Enter 1 to 20 transfers.');
+  return lines.map((line, index) => {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length !== 2) throw new Error('Enter an address and amount on line ' + (index + 1) + '.');
+    return { to: address(parts[0]), amount: amount(parts[1]) };
+  });
+}
+
 export const transactionForms = {
   payment(input, owner) {
     const method = input.get('action');
@@ -7,6 +17,14 @@ export const transactionForms = {
     const value = amount(input.get('amount'));
     if (method === 'deposit') return { method, args: [to], value };
     return { method, args: [owner, to, value] };
+  },
+
+  batch(input, owner) {
+    return { method: 'batchTransferInternal', args: [owner, parseBatch(input.get('transfers'))] };
+  },
+
+  'create-request'(input) {
+    return { method: 'createPaymentRequest', args: [address(input.get('payer')), amount(input.get('amount'))] };
   },
 
   limit(input) {

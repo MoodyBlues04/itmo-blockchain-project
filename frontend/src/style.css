@@ -113,11 +113,13 @@ fieldset {
 }
 
 input,
+textarea,
 select,
 button {
   font: inherit;
 }
 
+textarea,
 input:not([type=checkbox]),
 select {
   width: 100%;
@@ -299,4 +301,16 @@ fieldset label {
   main {
     margin-top: 1rem;
   }
+}
+
+#requests h3 {
+  margin-top: 1rem;
+}
+
+.request-list:empty::after {
+  content: "No requests in the loaded blocks.";
+}
+
+textarea {
+  resize: vertical;
 }
